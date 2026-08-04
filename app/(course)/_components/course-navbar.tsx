@@ -6,8 +6,9 @@ import { LoadingButton } from "@/components/ui/loading-button";
 import { ChevronRight, LogOut } from "lucide-react";
 import { CourseMobileSidebar } from "./course-mobile-sidebar";
 import { UserButton } from "@/components/user-button";
-import { useSession, signOut } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { useState } from "react";
+import { handleSignOut } from "@/lib/sign-out";
 
 export const CourseNavbar = () => {
   const router = useRouter();
@@ -17,10 +18,9 @@ export const CourseNavbar = () => {
   const handleLogout = async () => {
     setIsLoggingOut(true);
     try {
-      await signOut({ callbackUrl: "/" });
+      await handleSignOut("/");
     } catch (error) {
       console.error("Logout error:", error);
-    } finally {
       setIsLoggingOut(false);
     }
   };

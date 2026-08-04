@@ -1,15 +1,16 @@
 "use client";
 
-import { useSession, signOut } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { Button } from "@/components/ui/button";
 import { LogOut } from "lucide-react";
+import { handleSignOut } from "@/lib/sign-out";
 
 export const LogoutTest = () => {
   const { data: session, status } = useSession();
 
   const handleLogout = () => {
     console.log("🔍 LogoutTest: Logging out user:", session?.user?.name);
-    signOut({ callbackUrl: "/" });
+    void handleSignOut("/");
   };
 
   if (status === "loading") {

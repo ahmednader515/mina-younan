@@ -3,11 +3,12 @@
 import Link from "next/link";
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
-import { useSession, signOut } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { ScrollProgress } from "@/components/scroll-progress";
 import { LogOut, Sun, Moon } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
+import { handleSignOut } from "@/lib/sign-out";
 
 export const Navbar = () => {
   const { data: session } = useSession();
@@ -17,7 +18,7 @@ export const Navbar = () => {
   useEffect(() => setMounted(true), []);
 
   const handleLogout = () => {
-    signOut({ callbackUrl: "/" });
+    void handleSignOut("/");
   };
 
   return (

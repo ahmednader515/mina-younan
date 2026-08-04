@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button"
 import { LogOut } from "lucide-react";
 import Link from "next/link";
 import { UserButton } from "./user-button";
-import { useSession, signOut } from "next-auth/react";
+import { useSession } from "next-auth/react";
 import { LoadingButton } from "@/components/ui/loading-button";
 import { useState } from "react";
+import { handleSignOut } from "@/lib/sign-out";
 
 export const NavbarRoutes = () => {
     const { data: session } = useSession();
@@ -16,10 +17,9 @@ export const NavbarRoutes = () => {
     const handleLogout = async () => {
         setIsLoggingOut(true);
         try {
-            await signOut({ callbackUrl: "/" });
+            await handleSignOut("/");
         } catch (error) {
             console.error("Logout error:", error);
-        } finally {
             setIsLoggingOut(false);
         }
     };
