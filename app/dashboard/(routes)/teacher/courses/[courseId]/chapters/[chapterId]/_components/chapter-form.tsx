@@ -39,6 +39,7 @@ interface ChapterFormProps {
         description: string | null;
         isFree: boolean;
         isPublished: boolean;
+        maxViews?: number | null;
         attachments: ChapterAttachment[];
     };
     courseId: string;
@@ -61,6 +62,18 @@ const accessSchema = z.object({
     isFree: z.boolean().default(false),
 });
 
+const maxViewsSchema = z.object({
+    maxViews: z
+        .union([z.string(), z.number(), z.null()])
+        .optional()
+        .transform((val) => {
+            if (val === null || val === undefined || val === "") return null;
+            const num = typeof val === "number" ? val : parseInt(String(val), 10);
+            if (Number.isNaN(num) || num <= 0) return null;
+            return num;
+        }),
+});
+
 export const ChapterForm = ({
     initialData,
     courseId,
@@ -69,6 +82,7 @@ export const ChapterForm = ({
     const [isEditingTitle, setIsEditingTitle] = useState(false);
     const [isEditingDescription, setIsEditingDescription] = useState(false);
     const [isEditingAccess, setIsEditingAccess] = useState(false);
+    const [isEditingMaxViews, setIsEditingMaxViews] = useState(false);
     const [isLoading, setIsLoading] = useState(false);
     const [isMounted, setIsMounted] = useState(false);
 
@@ -99,9 +113,17 @@ export const ChapterForm = ({
         }
     });
 
+    const maxViewsForm = useForm({
+        resolver: zodResolver(maxViewsSchema),
+        defaultValues: {
+            maxViews: initialData.maxViews ?? "",
+        },
+    });
+
     const { isSubmitting: isSubmittingTitle, isValid: isValidTitle } = titleForm.formState;
     const { isSubmitting: isSubmittingDescription, isValid: isValidDescription } = descriptionForm.formState;
     const { isSubmitting: isSubmittingAccess, isValid: isValidAccess } = accessForm.formState;
+    const { isSubmitting: isSubmittingMaxViews } = maxViewsForm.formState;
 
     const onSubmitTitle = async (values: z.infer<typeof titleSchema>) => {
         try {
@@ -164,6 +186,29 @@ export const ChapterForm = ({
             router.refresh();
         } catch (error) {
             console.error("[CHAPTER_ACCESS]", error);
+            toast.error("Something went wrong");
+        }
+    }
+
+    const onSubmitMaxViews = async (values: z.infer<typeof maxViewsSchema>) => {
+        try {
+            const response = await fetch(`/api/courses/${courseId}/chapters/${chapterId}`, {
+                method: 'PATCH',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({ maxViews: values.maxViews }),
+            });
+
+            if (!response.ok) {
+                throw new Error('Failed to update max views');
+            }
+
+            toast.success("تم تحديث حد المشاهدات");
+            setIsEditingMaxViews(false);
+            router.refresh();
+        } catch (error) {
+            console.error("[CHAPTER_MAX_VIEWS]", error);
             toast.error("Something went wrong");
         }
     }
@@ -374,6 +419,70 @@ export const ChapterForm = ({
                                     <div className="flex items-center gap-x-2">
                                         <Button
                                             disabled={!isValidAccess || isSubmittingAccess}
+                                            type="submit"
+                                        >
+                                            حفظ
+                                        </Button>
+                                    </div>
+                                </form>
+                            </Form>
+                        )}
+                    </div>
+                    <div className="border bg-card rounded-md p-4">
+                        <div className="font-medium flex items-center justify-between">
+                            حد مشاهدات الدرس
+                            <Button onClick={() => setIsEditingMaxViews(!isEditingMaxViews)} variant="ghost">
+                                {isEditingMaxViews ? (
+                                    <>الغاء</>
+                                ) : (
+                                    <>
+                                        <Pencil className="h-4 w-4 mr-2" />
+                                        تعديل الحد
+                                    </>
+                                )}
+                            </Button>
+                        </div>
+                        {!isEditingMaxViews && (
+                            <p className={cn(
+                                "text-sm mt-2",
+                                !initialData.maxViews && "text-muted-foreground italic"
+                            )}>
+                                {initialData.maxViews
+                                    ? `يسمح للطالب بـ ${initialData.maxViews} مشاهدة/مشاهدات`
+                                    : "غير محدود — يمكن للطالب مشاهدة الدرس بلا حد"}
+                            </p>
+                        )}
+                        {isEditingMaxViews && (
+                            <Form {...maxViewsForm}>
+                                <form
+                                    onSubmit={maxViewsForm.handleSubmit(onSubmitMaxViews)}
+                                    className="space-y-4 mt-4"
+                                >
+                                    <FormField
+                                        control={maxViewsForm.control}
+                                        name="maxViews"
+                                        render={({ field }) => (
+                                            <FormItem>
+                                                <FormControl>
+                                                    <Input
+                                                        type="number"
+                                                        min={1}
+                                                        disabled={isSubmittingMaxViews}
+                                                        placeholder="اتركه فارغًا لعدد غير محدود"
+                                                        value={field.value === null || field.value === undefined ? "" : field.value}
+                                                        onChange={(e) => field.onChange(e.target.value)}
+                                                    />
+                                                </FormControl>
+                                                <FormDescription>
+                                                    يُحتسب كل مرة يشاهد فيها الطالب الفيديو حتى النهاية أو يضغط زر الإكمال. اترك الحقل فارغًا لإلغاء الحد.
+                                                </FormDescription>
+                                                <FormMessage />
+                                            </FormItem>
+                                        )}
+                                    />
+                                    <div className="flex items-center gap-x-2">
+                                        <Button
+                                            disabled={isSubmittingMaxViews}
                                             type="submit"
                                         >
                                             حفظ

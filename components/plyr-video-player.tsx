@@ -23,6 +23,17 @@ export const PlyrVideoPlayer = ({
   const html5VideoRef = useRef<HTMLVideoElement>(null);
   const youtubeEmbedRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<any>(null);
+  const onEndedRef = useRef(onEnded);
+  const onTimeUpdateRef = useRef(onTimeUpdate);
+
+  useEffect(() => {
+    onEndedRef.current = onEnded;
+  }, [onEnded]);
+
+  useEffect(() => {
+    onTimeUpdateRef.current = onTimeUpdate;
+  }, [onTimeUpdate]);
+
   const disableYoutubeOverlay = () => {
     if (videoType !== "YOUTUBE") return;
     const iframe = playerRef.current?.elements?.container?.querySelector?.(
@@ -34,7 +45,8 @@ export const PlyrVideoPlayer = ({
     }
   };
 
-  // Initialize Plyr on mount/update and destroy on unmount
+  // Only re-init when the video source changes — not when callback identities change.
+  // Re-init after Plyr.destroy() can leave a black screen because Plyr replaces the DOM node.
   useEffect(() => {
     let isCancelled = false;
 
@@ -43,13 +55,11 @@ export const PlyrVideoPlayer = ({
         videoType === "YOUTUBE" ? youtubeEmbedRef.current : html5VideoRef.current;
       if (!targetEl) return;
 
-      // Dynamically import Plyr to be SSR-safe
       const plyrModule: any = await import("plyr");
       const Plyr: any = plyrModule.default ?? plyrModule;
 
       if (isCancelled) return;
 
-      // Destroy any previous instance
       if (playerRef.current && typeof playerRef.current.destroy === "function") {
         playerRef.current.destroy();
         playerRef.current = null;
@@ -78,9 +88,12 @@ export const PlyrVideoPlayer = ({
 
       playerRef.current = player;
 
-      if (onEnded) player.on("ended", onEnded);
-      if (onTimeUpdate)
-        player.on("timeupdate", () => onTimeUpdate(player.currentTime || 0));
+      player.on("ended", () => {
+        onEndedRef.current?.();
+      });
+      player.on("timeupdate", () => {
+        onTimeUpdateRef.current?.(player.currentTime || 0);
+      });
       player.on("ready", disableYoutubeOverlay);
       disableYoutubeOverlay();
     }
@@ -94,7 +107,8 @@ export const PlyrVideoPlayer = ({
       }
       playerRef.current = null;
     };
-  }, [videoUrl, youtubeVideoId, videoType, onEnded, onTimeUpdate]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- callbacks via refs
+  }, [videoUrl, youtubeVideoId, videoType]);
 
   const hasVideo = (videoType === "YOUTUBE" && !!youtubeVideoId) || !!videoUrl;
 

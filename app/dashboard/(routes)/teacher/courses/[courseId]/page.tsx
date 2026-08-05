@@ -52,12 +52,20 @@ export default async function CourseIdPage({
         return redirect("/dashboard");
     }
 
+    const completionStatus = {
+        title: !!course.title,
+        description: !!course.description,
+        imageUrl: !!course.imageUrl,
+        price: course.price !== null && course.price !== undefined,
+        publishedChapters: course.chapters.some(chapter => chapter.isPublished)
+    };
+
     const requiredFields = [
-        course.title,
-        course.description,
-        course.imageUrl,
-        course.price,
-        course.chapters.some(chapter => chapter.isPublished)
+        completionStatus.title,
+        completionStatus.description,
+        completionStatus.imageUrl,
+        completionStatus.price,
+        completionStatus.publishedChapters,
     ];
 
     const totalFields = requiredFields.length;
@@ -66,15 +74,6 @@ export default async function CourseIdPage({
     const completionText = `(${completedFields}/${totalFields})`;
 
     const isComplete = requiredFields.every(Boolean);
-
-    // Create detailed completion status
-    const completionStatus = {
-        title: !!course.title,
-        description: !!course.description,
-        imageUrl: !!course.imageUrl,
-        price: course.price !== null && course.price !== undefined,
-        publishedChapters: course.chapters.some(chapter => chapter.isPublished)
-    };
 
     return (
         <>

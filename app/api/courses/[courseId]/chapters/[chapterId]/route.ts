@@ -118,7 +118,7 @@ export async function PATCH(
     { params }: { params: Promise<{ courseId: string; chapterId: string }> }
 ) {
     try {
-        const { userId } = await auth();
+        const { userId, user } = await auth();
         const resolvedParams = await params;
         const values = await req.json();
 
@@ -126,25 +126,57 @@ export async function PATCH(
             return new NextResponse("Unauthorized", { status: 401 });
         }
 
-        const courseOwner = await db.course.findUnique({
+        const course = await db.course.findUnique({
             where: {
                 id: resolvedParams.courseId,
-                userId: userId,
             }
         });
 
-        if (!courseOwner) {
+        if (!course) {
+            return new NextResponse("Not Found", { status: 404 });
+        }
+
+        const isOwner = course.userId === userId;
+        const isAdmin = user?.role === "ADMIN";
+
+        if (!isOwner && !isAdmin) {
             return new NextResponse("Unauthorized", { status: 401 });
         }
+
+        // Only allow known chapter fields
+        const data: {
+            title?: string;
+            description?: string | null;
+            isFree?: boolean;
+            maxViews?: number | null;
+            videoUrl?: string | null;
+            videoType?: string | null;
+            youtubeVideoId?: string | null;
+            isPublished?: boolean;
+        } = {};
+
+        if (typeof values.title === "string") data.title = values.title;
+        if (values.description !== undefined) data.description = values.description;
+        if (typeof values.isFree === "boolean") data.isFree = values.isFree;
+        if (values.maxViews === null || values.maxViews === "") {
+            data.maxViews = null;
+        } else if (typeof values.maxViews === "number") {
+            data.maxViews = values.maxViews > 0 ? Math.floor(values.maxViews) : null;
+        } else if (typeof values.maxViews === "string" && values.maxViews.trim() !== "") {
+            const parsed = parseInt(values.maxViews, 10);
+            data.maxViews = !Number.isNaN(parsed) && parsed > 0 ? parsed : null;
+        }
+        if (values.videoUrl !== undefined) data.videoUrl = values.videoUrl;
+        if (values.videoType !== undefined) data.videoType = values.videoType;
+        if (values.youtubeVideoId !== undefined) data.youtubeVideoId = values.youtubeVideoId;
+        if (typeof values.isPublished === "boolean") data.isPublished = values.isPublished;
 
         const chapter = await db.chapter.update({
             where: {
                 id: resolvedParams.chapterId,
                 courseId: resolvedParams.courseId,
             },
-            data: {
-                ...values,
-            }
+            data,
         });
 
         return NextResponse.json(chapter);

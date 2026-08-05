@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter, useParams } from "next/navigation";
 import axios, { AxiosError } from "axios";
 import { Button } from "@/components/ui/button";
-import { ChevronLeft, ChevronRight, CheckCircle2, Circle, Lock, FileText, Download } from "lucide-react";
+import { ChevronLeft, ChevronRight, CheckCircle2, Circle, Lock, FileText, Download, Eye } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { toast } from "sonner";
 import { PlyrVideoPlayer } from "@/components/plyr-video-player";
@@ -19,6 +19,7 @@ interface Chapter {
   youtubeVideoId: string | null;
   documentUrl: string | null;
   documentName: string | null;
+  maxViews: number | null;
   nextChapterId?: string;
   previousChapterId?: string;
   nextContentType?: 'chapter' | 'quiz' | null;
@@ -32,6 +33,7 @@ interface Chapter {
   }[];
   userProgress?: {
     isCompleted: boolean;
+    viewCount: number;
   }[];
 }
 
@@ -41,18 +43,10 @@ const ChapterPage = () => {
   const [chapter, setChapter] = useState<Chapter | null>(null);
   const [loading, setLoading] = useState(true);
   const [isCompleted, setIsCompleted] = useState(false);
+  const [viewCount, setViewCount] = useState(0);
   const [courseProgress, setCourseProgress] = useState(0);
   const [hasAccess, setHasAccess] = useState(false);
-
-  console.log("🔍 ChapterPage render:", {
-    chapterId: routeParams.chapterId,
-    courseId: routeParams.courseId,
-    hasChapter: !!chapter,
-    chapterVideoUrl: chapter?.videoUrl,
-    chapterVideoType: chapter?.videoType,
-    loading,
-    hasAccess
-  });
+  const [isUpdatingProgress, setIsUpdatingProgress] = useState(false);
 
   // Helper function to extract filename from URL
   const getFilenameFromUrl = (url: string): string => {
@@ -62,9 +56,7 @@ const ChapterPage = () => {
       const filename = pathname.split('/').pop();
       
       if (filename) {
-        // Decode URL encoding and handle special characters
         const decodedFilename = decodeURIComponent(filename);
-        // Remove query parameters if any
         const cleanFilename = decodedFilename.split('?')[0];
         return cleanFilename || 'chapter-document';
       }
@@ -74,16 +66,13 @@ const ChapterPage = () => {
     }
   };
 
-  // Helper function to download document
   const downloadDocument = async (url: string) => {
     try {
       const relative = `/api/courses/${routeParams.courseId}/chapters/${routeParams.chapterId}/document/download`;
       const absoluteUrl = typeof window !== 'undefined' ? new URL(relative, window.location.origin).toString() : relative;
-      // Navigate directly to the download URL (more reliable for Android WebViews)
       window.location.href = absoluteUrl;
     } catch (error) {
       console.error('Download failed:', error);
-      // Fallback: open original URL
       const link = document.createElement('a');
       link.href = url;
       link.target = '_blank';
@@ -93,10 +82,8 @@ const ChapterPage = () => {
     }
   };
 
-  // Helper function to download attachment
   const downloadAttachment = async (url: string, name: string) => {
     try {
-      // For uploadthing URLs, we'll use a different approach
       const response = await fetch(url, {
         method: 'GET',
         mode: 'cors',
@@ -121,14 +108,12 @@ const ChapterPage = () => {
     } catch (error) {
       console.error('Download failed:', error);
       
-      // If CORS fails or any other error, use the browser's native download behavior
       const link = document.createElement('a');
       link.href = url;
       link.download = name || getFilenameFromUrl(url);
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       
-      // Try to trigger download
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -139,7 +124,6 @@ const ChapterPage = () => {
 
   useEffect(() => {
     const fetchData = async () => {
-      console.log("🔍 ChapterPage fetchData started");
       try {
         const [chapterResponse, progressResponse, accessResponse] = await Promise.all([
           axios.get(`/api/courses/${routeParams.courseId}/chapters/${routeParams.chapterId}`),
@@ -147,31 +131,22 @@ const ChapterPage = () => {
           axios.get(`/api/courses/${routeParams.courseId}/access`)
         ]);
         
-        console.log("🔍 ChapterPage data fetched:", {
-          chapterData: chapterResponse.data,
-          progressData: progressResponse.data,
-          accessData: accessResponse.data
-        });
-        
         setChapter(chapterResponse.data);
         setIsCompleted(chapterResponse.data.userProgress?.[0]?.isCompleted || false);
+        setViewCount(chapterResponse.data.userProgress?.[0]?.viewCount || 0);
         setCourseProgress(progressResponse.data.progress);
         setHasAccess(accessResponse.data.hasAccess);
       } catch (error) {
         const axiosError = error as AxiosError;
-        console.error("🔍 Error fetching data:", axiosError);
+        console.error("Error fetching data:", axiosError);
         if (axiosError.response) {
-          console.error("🔍 Error response:", axiosError.response.data);
           toast.error(`فشل تحميل الفصل: ${axiosError.response.data}`);
         } else if (axiosError.request) {
-          console.error("🔍 Error request:", axiosError.request);
           toast.error("فشل الاتصال بالخادم");
         } else {
-          console.error("🔍 Error message:", axiosError.message);
           toast.error("حدث خطأ غير معروف");
         }
       } finally {
-        console.log("🔍 ChapterPage fetchData completed, setting loading to false");
         setLoading(false);
       }
     };
@@ -179,32 +154,61 @@ const ChapterPage = () => {
     fetchData();
   }, [routeParams.courseId, routeParams.chapterId]);
 
+  const maxViews = chapter?.maxViews ?? null;
+  const hasViewLimit = maxViews != null && maxViews > 0;
+  const viewLimitReached = hasViewLimit && viewCount >= maxViews;
+
+  const recordViewAndComplete = async () => {
+    if (viewLimitReached || isUpdatingProgress) return null;
+
+    setIsUpdatingProgress(true);
+    try {
+      const response = await axios.put(
+        `/api/courses/${routeParams.courseId}/chapters/${routeParams.chapterId}/progress`
+      );
+      setIsCompleted(true);
+      setViewCount(response.data.viewCount ?? viewCount + 1);
+      return response.data;
+    } catch (error) {
+      const axiosError = error as AxiosError<{ error?: string; message?: string; viewCount?: number }>;
+      if (axiosError.response?.status === 403 && axiosError.response.data?.error === "VIEW_LIMIT_REACHED") {
+        setViewCount(axiosError.response.data.viewCount ?? viewCount);
+        toast.error(axiosError.response.data.message || "تم الوصول للحد الأقصى لعدد المشاهدات");
+      } else {
+        console.error("Error updating progress:", error);
+        toast.error("فشل تحديث التقدم");
+      }
+      return null;
+    } finally {
+      setIsUpdatingProgress(false);
+    }
+  };
+
   const toggleCompletion = async () => {
+    if (isUpdatingProgress) return;
+
     try {
       if (isCompleted) {
+        setIsUpdatingProgress(true);
         await axios.delete(`/api/courses/${routeParams.courseId}/chapters/${routeParams.chapterId}/progress`);
+        setIsCompleted(false);
       } else {
-        await axios.put(`/api/courses/${routeParams.courseId}/chapters/${routeParams.chapterId}/progress`);
+        if (viewLimitReached) {
+          toast.error("تم الوصول للحد الأقصى لعدد المشاهدات");
+          return;
+        }
+        await recordViewAndComplete();
       }
-      setIsCompleted(!isCompleted);
-      router.refresh();
     } catch (error) {
       console.error("Error toggling completion:", error);
       toast.error("فشل تحديث التقدم");
+    } finally {
+      setIsUpdatingProgress(false);
     }
   };
 
   const onEnd = async () => {
-    try {
-      if (!isCompleted) {
-        await axios.put(`/api/courses/${routeParams.courseId}/chapters/${routeParams.chapterId}/progress`);
-        setIsCompleted(true);
-        router.refresh();
-      }
-    } catch (error) {
-      console.error("Error marking chapter as completed:", error);
-      toast.error("فشل تحديث التقدم");
-    }
+    await recordViewAndComplete();
   };
 
   const onNext = () => {
@@ -271,33 +275,42 @@ const ChapterPage = () => {
             <Progress value={courseProgress} className="h-2" />
           </div>
 
+          {/* Views counter */}
+          <div className="flex items-center justify-between rounded-lg border bg-card px-4 py-3">
+            <div className="flex items-center gap-2 text-sm">
+              <Eye className="h-4 w-4 text-muted-foreground" />
+              <span className="text-muted-foreground">المشاهدات</span>
+            </div>
+            <div className="text-sm font-medium">
+              {hasViewLimit ? (
+                <span className={viewLimitReached ? "text-destructive" : undefined}>
+                  {viewCount} / {maxViews}
+                </span>
+              ) : (
+                <span>{viewCount}</span>
+              )}
+            </div>
+          </div>
+
           {/* Video Player Section */}
           <div className="aspect-video relative bg-black rounded-lg overflow-hidden">
-            {chapter.videoUrl ? (
-              (() => {
-                console.log("🔍 Rendering PlyrVideoPlayer with props:", {
-                  videoUrl: chapter.videoType === "UPLOAD" ? chapter.videoUrl : undefined,
-                  youtubeVideoId: chapter.videoType === "YOUTUBE" ? chapter.youtubeVideoId || undefined : undefined,
-                  videoType: (chapter.videoType as "UPLOAD" | "YOUTUBE") || "UPLOAD",
-                  key: `${chapter.id}-${chapter.videoUrl}-${chapter.videoType}`
-                });
-                return (
-                  <PlyrVideoPlayer
-                    key={`${chapter.id}-${chapter.videoUrl}-${chapter.videoType}`}
-                    videoUrl={chapter.videoType === "UPLOAD" ? chapter.videoUrl : undefined}
-                    youtubeVideoId={chapter.videoType === "YOUTUBE" ? chapter.youtubeVideoId || undefined : undefined}
-                    videoType={(chapter.videoType as "UPLOAD" | "YOUTUBE") || "UPLOAD"}
-                    className="w-full h-full"
-                    onEnded={onEnd}
-                    onTimeUpdate={(currentTime) => {
-                      // Only log in development
-                      if (process.env.NODE_ENV === 'development') {
-                        console.log("🔍 Video time update:", currentTime);
-                      }
-                    }}
-                  />
-                );
-              })()
+            {viewLimitReached ? (
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-white gap-3 p-6 text-center">
+                <Lock className="h-8 w-8 text-white/80" />
+                <h2 className="text-xl font-semibold">تم استنفاد عدد المشاهدات</h2>
+                <p className="text-sm text-white/70">
+                  لقد وصلت إلى الحد الأقصى ({maxViews}) لمشاهدة هذا الدرس
+                </p>
+              </div>
+            ) : chapter.videoUrl ? (
+              <PlyrVideoPlayer
+                key={`${chapter.id}-${chapter.videoUrl}-${chapter.videoType}`}
+                videoUrl={chapter.videoType === "UPLOAD" ? chapter.videoUrl : undefined}
+                youtubeVideoId={chapter.videoType === "YOUTUBE" ? chapter.youtubeVideoId || undefined : undefined}
+                videoType={(chapter.videoType as "UPLOAD" | "YOUTUBE") || "UPLOAD"}
+                className="w-full h-full"
+                onEnded={onEnd}
+              />
             ) : (
               <div className="absolute inset-0 flex items-center justify-center text-white">
                 لا يوجد فيديو متاح
@@ -307,11 +320,12 @@ const ChapterPage = () => {
 
           {/* Chapter Information */}
           <div className="flex flex-col gap-6">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-4 flex-wrap">
               <h1 className="text-2xl font-bold">{chapter.title}</h1>
               <Button
                 variant="outline"
                 onClick={toggleCompletion}
+                disabled={isUpdatingProgress || (!isCompleted && viewLimitReached)}
                 className="flex items-center gap-2"
               >
                 {isCompleted ? (
@@ -438,4 +452,4 @@ const ChapterPage = () => {
   );
 };
 
-export default ChapterPage; 
+export default ChapterPage;

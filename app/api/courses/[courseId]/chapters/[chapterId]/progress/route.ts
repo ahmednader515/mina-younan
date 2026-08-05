@@ -14,6 +14,47 @@ export async function PUT(
       return new NextResponse("Unauthorized", { status: 401 });
     }
 
+    const chapter = await db.chapter.findUnique({
+      where: {
+        id: resolvedParams.chapterId,
+        courseId: resolvedParams.courseId,
+      },
+      select: {
+        maxViews: true,
+      },
+    });
+
+    if (!chapter) {
+      return new NextResponse("Chapter not found", { status: 404 });
+    }
+
+    const existingProgress = await db.userProgress.findUnique({
+      where: {
+        userId_chapterId: {
+          userId,
+          chapterId: resolvedParams.chapterId,
+        },
+      },
+    });
+
+    const currentViews = existingProgress?.viewCount ?? 0;
+
+    if (
+      chapter.maxViews != null &&
+      chapter.maxViews > 0 &&
+      currentViews >= chapter.maxViews
+    ) {
+      return NextResponse.json(
+        {
+          error: "VIEW_LIMIT_REACHED",
+          message: "تم الوصول للحد الأقصى لعدد المشاهدات",
+          viewCount: currentViews,
+          maxViews: chapter.maxViews,
+        },
+        { status: 403 }
+      );
+    }
+
     const userProgress = await db.userProgress.upsert({
       where: {
         userId_chapterId: {
@@ -23,15 +64,20 @@ export async function PUT(
       },
       update: {
         isCompleted: true,
+        viewCount: { increment: 1 },
       },
       create: {
         userId,
         chapterId: resolvedParams.chapterId,
         isCompleted: true,
+        viewCount: 1,
       },
     });
 
-    return NextResponse.json(userProgress);
+    return NextResponse.json({
+      ...userProgress,
+      maxViews: chapter.maxViews,
+    });
   } catch (error) {
     console.log("[CHAPTER_PROGRESS]", error);
     return new NextResponse("Internal Error", { status: 500 });
@@ -50,7 +96,6 @@ export async function DELETE(
       return new NextResponse("Unauthorized", { status: 401 });
     }
 
-    // First check if the record exists
     const existingProgress = await db.userProgress.findUnique({
       where: {
         userId_chapterId: {
@@ -64,18 +109,22 @@ export async function DELETE(
       return new NextResponse("Not Found", { status: 404 });
     }
 
-    await db.userProgress.delete({
+    // Keep viewCount; only mark as not completed
+    const userProgress = await db.userProgress.update({
       where: {
         userId_chapterId: {
           userId,
           chapterId: resolvedParams.chapterId,
         },
       },
+      data: {
+        isCompleted: false,
+      },
     });
 
-    return new NextResponse(null, { status: 204 });
+    return NextResponse.json(userProgress);
   } catch (error) {
     console.log("[CHAPTER_PROGRESS]", error);
     return new NextResponse("Internal Error", { status: 500 });
   }
-} 
+}
