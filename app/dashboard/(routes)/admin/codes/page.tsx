@@ -9,7 +9,18 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
-import { Search, Plus, Copy, Check, Download } from "lucide-react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
+import { Search, Plus, Copy, Check, Download, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
 import { ar } from "date-fns/locale";
@@ -56,6 +67,7 @@ const AdminCodesPage = () => {
   const [isGenerating, setIsGenerating] = useState(false);
   const [isDownloading, setIsDownloading] = useState(false);
   const [copiedCode, setCopiedCode] = useState<string | null>(null);
+  const [deletingCodeId, setDeletingCodeId] = useState<string | null>(null);
 
   useEffect(() => {
     fetchCodes();
@@ -139,6 +151,28 @@ const AdminCodesPage = () => {
       setTimeout(() => setCopiedCode(null), 2000);
     } catch {
       toast.error("فشل نسخ الكود");
+    }
+  };
+
+  const handleDeleteCode = async (codeId: string) => {
+    setDeletingCodeId(codeId);
+    try {
+      const response = await fetch(`/api/admin/codes/${codeId}`, {
+        method: "DELETE",
+      });
+
+      if (response.ok) {
+        setCodes((prev) => prev.filter((c) => c.id !== codeId));
+        toast.success("تم حذف الكود");
+      } else {
+        const error = await response.text();
+        toast.error(error || "حدث خطأ أثناء حذف الكود");
+      }
+    } catch (error) {
+      console.error("Error deleting code:", error);
+      toast.error("حدث خطأ أثناء حذف الكود");
+    } finally {
+      setDeletingCodeId(null);
     }
   };
 
@@ -361,13 +395,48 @@ const AdminCodesPage = () => {
                       {format(new Date(code.createdAt), "yyyy-MM-dd HH:mm", { locale: ar })}
                     </TableCell>
                     <TableCell>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleCopyCode(code.code)}
-                      >
-                        <Copy className="h-4 w-4" />
-                      </Button>
+                      <div className="flex items-center gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleCopyCode(code.code)}
+                        >
+                          <Copy className="h-4 w-4" />
+                        </Button>
+                        <AlertDialog>
+                          <AlertDialogTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="text-destructive hover:text-destructive"
+                              disabled={deletingCodeId === code.id}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </Button>
+                          </AlertDialogTrigger>
+                          <AlertDialogContent>
+                            <AlertDialogHeader>
+                              <AlertDialogTitle>هل أنت متأكد من حذف الكود؟</AlertDialogTitle>
+                              <AlertDialogDescription>
+                                سيتم حذف الكود{" "}
+                                <code className="font-mono">{code.code}</code> بشكل دائم.
+                                {code.isUsed
+                                  ? " هذا الكود مستخدم بالفعل — حذفه لن يلغي وصول الطالب للكورس."
+                                  : " لا يمكن التراجع عن هذا الإجراء."}
+                              </AlertDialogDescription>
+                            </AlertDialogHeader>
+                            <AlertDialogFooter>
+                              <AlertDialogCancel>إلغاء</AlertDialogCancel>
+                              <AlertDialogAction
+                                onClick={() => handleDeleteCode(code.id)}
+                                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                              >
+                                حذف
+                              </AlertDialogAction>
+                            </AlertDialogFooter>
+                          </AlertDialogContent>
+                        </AlertDialog>
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}
