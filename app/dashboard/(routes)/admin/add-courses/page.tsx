@@ -301,10 +301,10 @@ const AddCoursesPage = () => {
                                 <SelectContent>
                                     {(dialogMode === "delete" ? ownedCourses : courses).map((course) => (
                                         <SelectItem key={course.id} value={course.id}>
-                                            <div className="flex items-center justify-between w-full">
-                                                <span>{course.title}</span>
+                                            <div className="flex w-full min-w-0 items-center justify-between gap-2">
+                                                <span className="min-w-0 flex-1">{course.title}</span>
                                                 {typeof course.price === "number" && (
-                                                    <Badge variant="outline" className="mr-2">
+                                                    <Badge variant="outline" className="shrink-0 whitespace-nowrap">
                                                         {course.price} جنيه
                                                     </Badge>
                                                 )}
@@ -350,4 +350,4 @@ const AddCoursesPage = () => {
     );
 };
 
-export default AddCoursesPage; 
+export default AddCoursesPage;
